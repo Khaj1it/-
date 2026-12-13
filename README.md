@@ -6,7 +6,7 @@
 
 ## Запуск API
 
-После слияния [PR #2](https://github.com/Khaj1it/support-ticket-system/pull/2) приложение будет доступно в main. До слияния используйте ветку feat/api-bootstrap.
+После слияния [PR #2](https://github.com/Khaj1it/support-ticket-system/pull/2) приложение будет доступно в developer. До слияния используйте ветку feat/api-bootstrap.
 
 ```sh
 git clone https://github.com/Khaj1it/support-ticket-system.git support
@@ -43,4 +43,4 @@ FastAPI сохранит заявку в PostgreSQL и отправит собы
 | Дима | PostgreSQL, Kafka и Compose | feat/core-compose | Даша |
 | Даша | Airflow и ClickHouse | feat/analytics-bootstrap | Юрий |
 
-В столбце «Проверяет» указан рецензент изменений. Ветки уже созданы на GitHub. Выполните `git fetch origin`, затем `git switch имя-ветки`. Изменения попадают в main через Pull Request после проверки коллегой. Храните локальные секреты в .env и используйте вымышленные данные для демонстрации.
+В столбце «Проверяет» указан рецензент изменений. Ветки уже созданы на GitHub. Выполните `git fetch origin`, затем `git switch имя-ветки`. Новые ветки создавайте от актуальной developer командой `git switch --no-track -c feat/имя-задачи origin/developer` после `git fetch origin`. Открывайте Pull Request из feat/* в developer. После проверки коллегой объединяйте изменения в developer. Для переноса проверенной версии в main открывайте отдельный Pull Request из developer. Храните локальные секреты в .env и используйте вымышленные данные для демонстрации.
