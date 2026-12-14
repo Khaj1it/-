@@ -17,6 +17,8 @@ def main() -> None:
     cluster_id = base64.urlsafe_b64encode(uuid.uuid4().bytes).decode().rstrip("=")
     content = content.replace("change-this-local-password", secrets.token_hex(24))
     content = content.replace("MkU3OEVBNTcwNTJENDM2Qk", cluster_id)
+    content = content.replace("generate-airflow-key", secrets.token_hex(32))
+    content = content.replace("generate-clickhouse-password", secrets.token_hex(24))
     if platform.machine().lower() not in {"arm64", "aarch64"}:
         content = content.replace("7.9.11.arm64", "7.9.11")
 
