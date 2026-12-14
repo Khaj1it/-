@@ -1,102 +1,113 @@
 # Система заявок в техническую поддержку
 
-Сервис для регистрации обращений, отслеживания статуса заявок и анализа нагрузки на поддержку.
+Сервис предназначен для регистрации и обработки обращений. Сейчас можно проверить доступность API и запустить в Airflow запрос к ClickHouse. Маршрутов создания и чтения заявок пока нет.
 
-Сейчас доступен каркас API на FastAPI. Проверить работу сервера можно через `GET /health`, а список маршрутов — в Swagger UI. Создание заявок, хранение данных и аналитика пока в разработке.
+## Архитектура
 
-## Быстрый старт
+```mermaid
+flowchart LR
+    Client[Браузер или curl] -->|GET /health| API[FastAPI]
+    API -->|JSON| Client
+    User[Оператор] -->|Ручной запуск| UI[Airflow Webserver]
+    UI -->|Метаданные| PG[PostgreSQL airflow]
+    Scheduler[Airflow Scheduler] <-->|Метаданные| PG
+    Scheduler -->|LocalExecutor| Task[select_one]
+    Task -->|HTTP SELECT 1| CH[ClickHouse]
+    CH -->|Результат 1| Task
+    Init[kafka-init] -->|Создание ticket.events.v1| K[Kafka]
+```
 
-Для локального запуска нужен Python 3.11 или 3.12. Для запуска в контейнере достаточно Docker. База данных и брокер сообщений для проверки API не требуются.
+API запускается отдельно. Для обращения к `/health` не нужны Docker, база данных или Kafka. В Compose база `support` и тема `ticket.events.v1` подготовлены для дальнейшей интеграции.
 
-Склонируйте проект один раз из родительской папки. Если репозиторий уже есть, откройте его корень и переключитесь на `develop`.
+## Первый запрос
 
-```sh
+Нужны Git и Python 3.11 или 3.12. Команды ниже рассчитаны на PowerShell. Клонируйте проект один раз.
+
+```powershell
 git clone -b develop https://github.com/Khaj1it/support-ticket-system.git
 cd support-ticket-system
-```
-
-### Локальный запуск
-
-Создайте виртуальное окружение в корне проекта.
-
-```sh
 python -m venv .venv
-```
-
-Активируйте его в PowerShell командой `.\.venv\Scripts\Activate.ps1` или в Bash командой `source .venv/bin/activate`. Установите зависимости и запустите сервер.
-
-```sh
+.\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements-dev.txt
 python -m uvicorn app.main:app --reload
 ```
 
-### Запуск в Docker
+В Bash активируйте окружение командой `source .venv/bin/activate`. Если PowerShell запрещает активацию, вместо `python` после создания окружения используйте `.\.venv\Scripts\python.exe`.
 
-Если локальный сервер уже занимает порт 8000, остановите его сочетанием Ctrl+C.
+Во втором терминале выполните запрос или откройте [Swagger UI](http://127.0.0.1:8000/docs) и выберите **GET /health → Try it out → Execute**.
+
+```powershell
+curl.exe -i http://127.0.0.1:8000/health
+```
+
+Ожидается HTTP 200 с телом
+
+```json
+{"status":"ok"}
+```
+
+Ответ подтверждает доступность процесса API. Для остановки нажмите Ctrl+C.
+
+## API в Docker
+
+Понадобится Docker Engine с Linux-контейнерами. Освободите порт 8000 и из корня проекта выполните
 
 ```sh
 docker build -t support-api .
 docker run --rm -p 127.0.0.1:8000:8000 support-api
 ```
 
-## Проверка API
+Повторите запрос выше. Ctrl+C остановит контейнер, а `--rm` удалит его после остановки.
 
-Откройте [Swagger UI](http://127.0.0.1:8000/docs), выберите **GET /health** и нажмите **Try it out → Execute**. Можно также открыть [адрес проверки](http://127.0.0.1:8000/health) в браузере.
+## Инфраструктура
 
-При успешном запросе сервер вернёт HTTP 200 и следующий JSON.
+Нужен Docker Compose v2. На Windows проверьте `git ls-files --eol infra/postgres/init-airflow.sh`. В рабочей копии должно быть `w/lf`. Если видите `w/crlf`, сохраните скрипт с окончаниями LF перед первым запуском.
 
-```json
-{"status":"ok"}
-```
+**Новая установка.** Выполните `python scripts/init_env.py`. Скрипт создаст `.env` по [шаблону](.env.example), выберет образ Kafka и сгенерирует секреты. Не публикуйте этот файл.
 
-Этот маршрут проверяет только доступность приложения. Схема API доступна в [OpenAPI](http://127.0.0.1:8000/openapi.json).
-
-## Тесты
-
-В активированном окружении с зависимостями из `requirements-dev.txt` выполните команду
+**Существующий .env.** Генератор оставляет его без изменений. Добавьте только отсутствующие строки. Для `CLICKHOUSE_USER` подойдёт `analytics`. Для `CLICKHOUSE_PASSWORD` и `AIRFLOW_SECRET_KEY` отдельно выполните `python -c "import secrets; print(secrets.token_hex(32))"` и запишите каждый результат в формате `ИМЯ=значение`. Сохраните текущие настройки PostgreSQL и `KAFKA_CLUSTER_ID`.
 
 ```sh
+docker compose config --quiet
+docker compose up -d
+docker compose ps -a
+```
+
+Дождитесь `healthy` у PostgreSQL, Kafka, ClickHouse, планировщика и веб-сервера. Для `airflow-init` и `kafka-init` ожидается `Exited (0)`. База `airflow` создаётся при первом запуске на новом томе. Для существующего тома без этой базы см. [диагностику PostgreSQL и Kafka](docs/core.md).
+
+| Сервис | Назначение | Адрес и доступ |
+|---|---|---|
+| FastAPI | Проверка API | [Swagger](http://127.0.0.1:8000/docs), без авторизации |
+| PostgreSQL | Базы support и airflow | В сети Compose `postgres:5432`, с компьютера `127.0.0.1:5432`. Логин и пароль из `POSTGRES_USER` и `POSTGRES_PASSWORD` |
+| Kafka | Тема ticket.events.v1 | `kafka:9092` внутри сети, `localhost:29092` с компьютера, без авторизации |
+| ClickHouse | Выполнение SQL | Только внутри сети, `http://clickhouse:8123`, переменные `CLICKHOUSE_USER` и `CLICKHOUSE_PASSWORD` |
+| Airflow | Запуск DAG и журналы задач | [Веб-интерфейс](http://127.0.0.1:8080), пользователя создайте командой ниже |
+
+В таблице указаны порты по умолчанию. Внешние порты PostgreSQL и Kafka задаются через `POSTGRES_PORT` и `KAFKA_EXTERNAL_PORT`.
+
+### Проверка Airflow и ClickHouse
+
+Один раз создайте пользователя, задав пароль по запросу.
+
+```sh
+docker compose exec airflow-webserver airflow users create --username demo --firstname Demo --lastname User --role Admin --email demo@example.org
+```
+
+Войдите как `demo`, включите [clickhouse_check](dags/clickhouse_check.py) и нажмите **Trigger DAG**. Откройте задачу **select_one → Log**. Успешный запуск имеет статус `success` и строку `SELECT 1 returned 1`. Проверка не записывает данные. Подробнее в [руководстве по аналитике](docs/analytics.md).
+
+### Остановка
+
+`docker compose down` останавливает сервисы и сохраняет именованные тома PostgreSQL, Kafka, ClickHouse и журналов Airflow. Для повторного запуска используйте `docker compose up -d` из той же папки с тем же `.env`. Флаг `-v` удаляет тома и их данные.
+
+## Тесты и разработка
+
+В активированном окружении из корня проекта выполните
+
+```sh
+python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-Тест отправляет запрос внутри процесса и проверяет код ответа и содержимое JSON. Запускать Uvicorn отдельно не нужно.
+Тест [GET /health](tests/test_health.py) выполняется внутри процесса без запуска сервера. В этой версии нет workflow GitHub Actions, проверки запускаются локально.
 
-## План интеграции
-
-Запуск PostgreSQL и Kafka, настройки подключения и команды проверки описаны
-в [docs/core.md](docs/core.md).
-
-FastAPI будет сохранять заявки в PostgreSQL и публиковать события в Kafka. Обработчик запишет события в таблицу `ticket_events`. Airflow пересчитает дневную статистику по категориям и загрузит её в ClickHouse.
-
-## Работа с репозиторием
-
-- `main` хранит проверенные версии проекта.
-- `develop` объединяет изменения команды. Здесь ведём общий корневой `README.md`.
-- `feature/*` создаём от актуальной `develop` для отдельных задач.
-
-Пример создания новой ветки для схем заявок
-
-```sh
-git fetch origin
-git switch --no-track -c feature/ticket-schemas origin/develop
-git push -u origin HEAD
-```
-
-Для уже созданной ветки после `git fetch origin` достаточно выполнить `git switch feature/имя-ветки`.
-
-Оформляйте сообщения по [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/). В первой строке укажите тип изменения, при необходимости область и краткое описание.
-
-```text
-feat(api): add ticket creation endpoint
-fix(db): prevent duplicate ticket events
-test(api): cover invalid status transitions
-docs(readme): document local setup
-```
-
-Открывайте Pull Request из `feature/*` в `develop`. Укажите связанную задачу, команды проверки и фактический результат. После ревью коллегой объедините изменения. Проверенную версию переносите из `develop` в `main` отдельным Pull Request.
-
-Храните секреты в локальном `.env`. Для демонстрации используйте вымышленные данные.
-
-## Проверка аналитики
-
-Airflow запускает ручной DAG `clickhouse_check`, который выполняет `SELECT 1` в ClickHouse. Для запуска нужны работающий PostgreSQL и отдельная база `airflow`. Порядок запуска и проверки описан в [docs/analytics.md](docs/analytics.md).
+Создавайте `feature/*` от актуальной `develop`. В Pull Request выбирайте базой `develop`, указывайте задачу и результаты проверок. После ревью объединяйте изменения в `develop`, а проверенную версию переносите в `main` отдельным PR. Коммиты оформляйте по [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
