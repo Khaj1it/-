@@ -14,9 +14,9 @@ class TicketStatus(StrEnum):
 
 class TicketCreate(BaseModel):
     requester_id: int = Field(strict=True)
-    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
     description: str
-    category: str
+    category: str = Field(max_length=100)
 
 
 class TicketRead(TicketCreate):
