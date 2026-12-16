@@ -114,6 +114,45 @@ docker compose up -d postgres kafka kafka-init
 `docker compose down -v` удаляет тома вместе с данными; для обычной остановки
 не используйте `-v`.
 
+## Обработчик событий заявок
+
+Обработчик читает `ticket.events.v1` из `kafka:9092` и пишет в базу `support`.
+Перед его запуском примените миграции. Команда `run` выполняет их в том же
+образе и с теми же настройками PostgreSQL, что и обработчик. Она не касается
+базы метаданных Airflow.
+
+```bash
+docker compose up -d --wait postgres kafka kafka-init
+docker compose build ticket-consumer
+docker compose run --rm --no-deps ticket-consumer python -m alembic upgrade head
+docker compose up -d ticket-consumer
+docker compose logs -f ticket-consumer
+```
+
+Для локального запуска Python вне Compose задайте `KAFKA_BOOTSTRAP_SERVERS`
+равным `localhost:29092` и настройки PostgreSQL из раздела выше. Запустите
+`python -m alembic upgrade head`, затем `python -m app.consumer`.
+
+Проверка повторов и восстановления (на тестовой установке) использует два
+разных `event_id`. Первое событие посылается дважды, затем идут неверный JSON
+и второе корректное событие:
+
+```bash
+docker compose exec -T kafka kafka-console-producer --bootstrap-server kafka:9092 --topic ticket.events.v1 --property parse.key=true --property key.separator=: <<'EOF'
+42:{"event_id":"94f60527-711f-47ab-b7c7-663c9e5e47be","ticket_id":42,"event_type":"ticket.created","category":"network","status":"NEW","occurred_at":"2026-12-16T03:00:00Z","created_at":"2026-12-16T03:00:00Z"}
+42:{"event_id":"94f60527-711f-47ab-b7c7-663c9e5e47be","ticket_id":42,"event_type":"ticket.created","category":"network","status":"NEW","occurred_at":"2026-12-16T03:00:00Z","created_at":"2026-12-16T03:00:00Z"}
+42:{
+43:{"event_id":"20f30fe0-19f5-4b7e-b145-6303bad55731","ticket_id":43,"event_type":"ticket.created","category":"access","status":"NEW","occurred_at":"2026-12-16T03:01:00Z","created_at":"2026-12-16T03:01:00Z"}
+EOF
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d support -c "SELECT event_id, ticket_id FROM ticket_events WHERE ticket_id IN (42,43) ORDER BY ticket_id"'
+docker compose restart ticket-consumer
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d support -c "SELECT event_id, ticket_id FROM ticket_events WHERE ticket_id IN (42,43) ORDER BY ticket_id"'
+```
+
+Ожидаются ровно две строки до и после перезапуска. В логах обработчика должно
+быть предупреждение о неверном JSON. При сбое БД обработчик повторяет запись
+того же сообщения; offset подтверждается только после commit транзакции.
+
 ## Диагностика
 
 ```bash

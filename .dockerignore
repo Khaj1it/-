@@ -3,3 +3,7 @@
 !app/
 !app/**/*.py
 !app/*.py
+!alembic.ini
+!migrations/
+!migrations/**/*.py
+!migrations/*.py

@@ -74,6 +74,21 @@ services:
         --partitions 1 --replication-factor 1
     restart: "no"
 
+  ticket-consumer:
+    build: .
+    command: python -m app.consumer
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_HOST: postgres
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
   clickhouse:
     image: clickhouse/clickhouse-server:24.8.14.39
     environment:
