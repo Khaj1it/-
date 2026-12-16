@@ -18,3 +18,15 @@ docker compose exec airflow-webserver airflow users create --username demo --fir
 ```
 
 Откройте http://127.0.0.1:8080, войдите как demo, включите DAG `clickhouse_check` и нажмите **Trigger DAG**. Откройте задачу `select_one` этого запуска и вкладку **Log**. Ожидаемый результат — статус success и строка `SELECT 1 returned 1`. DAG обращается к ClickHouse по внутренней сети Compose. При ошибке подключения или неожиданном ответе задача завершится ошибкой.
+
+## Витрина daily_support
+
+Из корня проекта запустите ClickHouse и примените SQL. Таблица создаётся в базе по умолчанию. Строка хранит показатели за день UTC для одной категории. Время решения хранится в секундах.
+
+```sh
+docker compose up -d --wait clickhouse
+docker compose exec -T clickhouse sh -c 'clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --multiquery' < analytics/create_daily_support.sql
+docker compose exec -T clickhouse sh -c 'clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --multiquery' < analytics/check_daily_support.sql
+```
+
+Первую SQL-команду можно выполнить повторно. При проверке создаются временные таблицы, которые ClickHouse удаляет в конце соединения. Три заявки созданы в один день (две network, одна access), две решены в тот же день за 30 и 60 минут. Результат проверки: 3 создания, 2 решения, среднее 45 минут и код проверки 0. В рабочую витрину проверка не вставляет строки.
